@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public KevHunter community profile without PII",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "username": { "type": "string", "description": "Display handle (2-32 chars)" },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL" },
+        "bio": { "type": "string", "description": "Optional bio up to 240 chars" },
+        "reputation": { "type": "integer", "description": "Community reputation score" },
+        "xp": { "type": "integer", "description": "Experience points" },
+        "badges": { "type": "array", "description": "Earned badge identifiers (max 20)" },
+        "postsCount": { "type": "integer", "description": "Total community messages" },
+        "configsCount": { "type": "integer", "description": "Total shared configs" },
+        "role": { "type": "string", "enum": ["USER", "MOD", "ADMIN"] },
+        "suspended": { "type": "boolean", "description": "Admin suspension flag" },
+        "online": { "type": "boolean", "description": "Online presence flag" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "username", "reputation", "xp", "postsCount", "configsCount", "role", "suspended", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time message in a KevHunter community channel",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "enum": ["general", "vpn_help", "mtn", "vodacom", "telkom", "cell_c", "rain", "host_testing", "config_sharing"] },
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "text": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "replyToUsername": { "type": "string" },
+        "replyToSnippet": { "type": "string" },
+        "configId": { "type": "string" },
+        "reactions": { "type": "object" },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "userId", "username", "text", "removed", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official admin announcement for the KevHunter community",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "UPDATE", "ALERT"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "title", "body", "severity", "createdAt", "updatedAt"]
+    },
+    "ZeroRatedSite": {
+      "title": "ZeroRatedSite",
+      "description": "South African zero-rated website directory listing with admin verification",
+      "type": "object",
+      "properties": {
+        "domain": { "type": "string" },
+        "name": { "type": "string" },
+        "carrier": { "type": "string", "enum": ["MTN", "Vodacom", "Telkom", "Cell C", "Rain"] },
+        "category": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "officialSource": { "type": "string" },
+        "lastVerifiedDate": { "type": "string" },
+        "submittedBy": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["domain", "name", "carrier", "category", "verificationStatus", "officialSource", "submittedBy", "createdAt", "updatedAt"]
+    },
+    "SharedConfig": {
+      "title": "SharedConfig",
+      "description": "User-submitted VPN configuration pending or approved by admins",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "title": { "type": "string" },
+        "protocol": { "type": "string", "enum": ["OPENVPN", "WIREGUARD"] },
+        "carrier": { "type": "string", "enum": ["ALL", "MTN", "Vodacom", "Telkom", "Cell C", "Rain"] },
+        "description": { "type": "string" },
+        "configContent": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "downloads": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "title", "protocol", "carrier", "description", "configContent", "status", "downloads", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User report for abusive messages, accounts, or configs",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["MESSAGE", "USER", "CONFIG", "SITE"] },
+        "targetId": { "type": "string" },
+        "targetPath": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "SavedHost": {
+      "title": "SavedHost",
+      "description": "User-saved favourite Host Hunter target synced to Firestore",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "host": { "type": "string" },
+        "sni": { "type": "string" },
+        "port": { "type": "integer" },
+        "connectionType": { "type": "string" },
+        "lastStatus": { "type": "string" },
+        "lastLatencyMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "host", "port", "connectionType", "lastStatus", "lastLatencyMs", "createdAt", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Personal block-list entry owned by a user",
+      "type": "object",
+      "properties": {
+        "blockedUserId": { "type": "string" },
+        "blockedUsername": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockedUserId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Public community profiles" },
+    "/users/{userId}/saved_hosts/{hostId}": { "schema": "SavedHost", "description": "User-owned favourite hosts" },
+    "/users/{userId}/blocked_users/{blockedUid}": { "schema": "BlockedUser", "description": "User-owned block list" },
+    "/channels/{channelId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Public channel chat messages" },
+    "/announcements/{announcementId}": { "schema": "Announcement", "description": "Admin announcements" },
+    "/zero_rated_sites/{siteId}": { "schema": "ZeroRatedSite", "description": "SA zero-rated directory listings" },
+    "/shared_configs/{configId}": { "schema": "SharedConfig", "description": "Approved & pending VPN configs" },
+    "/reports/{reportId}": { "schema": "Report", "description": "Abuse and moderation reports" }
+  }
+}

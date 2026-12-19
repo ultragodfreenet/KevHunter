@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">KevHunter</string>
+    <string name="brand_developer">KM PRODUCTION</string>
+    <string name="brand_tagline">Discover. Test. Connect. Share.</string>
+    <string name="vpn_brand">TaragonVPN</string>
+    <string name="vpn_channel_name">TaragonVPN Tunnel</string>
+    <string name="vpn_channel_desc">Status notification for TaragonVPN service</string>
+    <string name="vpn_notification_title">TaragonVPN</string>
+    <string name="vpn_action_disconnect">Disconnect</string>
+    <string name="cd_app_logo">KevHunter Logo</string>
+    <string name="cd_taragon_shield">TaragonVPN Shield Emblem</string>
+    <string name="cd_splash_art">Cyber specialist facing holographic globe</string>
+    <string name="cd_user_avatar">User profile avatar</string>
+    <string name="cd_sa_flag">South African flag</string>
+    <string name="cd_settings">Open Settings</string>
+    <string name="cd_back">Navigate Back</string>
+</resources>

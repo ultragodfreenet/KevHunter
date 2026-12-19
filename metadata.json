@@ -1,0 +1,6 @@
+{
+  "name": "KevHunter",
+  "description": "KevHunter by KM PRODUCTION — Network diagnostics, Host Hunter, TaragonVPN Lab, Zero-Rated Directory, Cyber Tools, and real-time community.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

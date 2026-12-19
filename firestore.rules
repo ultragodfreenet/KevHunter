@@ -1,0 +1,359 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email == 'kelvinhappy24@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidChannel(channelId) {
+      return channelId in [
+        'general', 'vpn_help', 'mtn', 'vodacom',
+        'telkom', 'cell_c', 'rain', 'host_testing', 'config_sharing'
+      ];
+    }
+
+    function isTimestampPast(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isNotSuspended() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.suspended != true;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 240)) &&
+             data.reputation is int && data.reputation >= 0 && data.reputation <= 1000000 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             (!('badges' in data) || (data.badges is list && data.badges.size() <= 20 && (data.badges.size() == 0 || data.badges[0] is string))) &&
+             data.postsCount is int && data.postsCount >= 0 && data.postsCount <= 1000000 &&
+             data.configsCount is int && data.configsCount >= 0 && data.configsCount <= 100000 &&
+             data.role in ['USER', 'MOD', 'ADMIN'] &&
+             data.suspended is bool &&
+             (!('online' in data) || data.online is bool) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, channelId) {
+      return data.channelId == channelId && isValidChannel(channelId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             (!('replyToId' in data) || data.replyToId == null || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+             (!('replyToUsername' in data) || data.replyToUsername == null || (data.replyToUsername is string && data.replyToUsername.size() <= 32)) &&
+             (!('replyToSnippet' in data) || data.replyToSnippet == null || (data.replyToSnippet is string && data.replyToSnippet.size() <= 160)) &&
+             (!('configId' in data) || data.configId == null || (data.configId is string && data.configId.size() <= 128)) &&
+             (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 12)) &&
+             data.removed is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 3 && data.body.size() <= 2000 &&
+             data.severity in ['INFO', 'UPDATE', 'ALERT'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidZeroRatedSite(data) {
+      return data.domain is string && data.domain.size() >= 3 && data.domain.size() <= 180 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.carrier in ['MTN', 'Vodacom', 'Telkom', 'Cell C', 'Rain'] &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 50 &&
+             data.verificationStatus in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+             data.officialSource is string && data.officialSource.size() >= 3 && data.officialSource.size() <= 300 &&
+             (!('lastVerifiedDate' in data) || data.lastVerifiedDate == null || (data.lastVerifiedDate is string && data.lastVerifiedDate.size() <= 40)) &&
+             data.submittedBy is string && data.submittedBy.size() >= 1 && data.submittedBy.size() <= 128 &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSharedConfig(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 2 && data.username.size() <= 32 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+             data.protocol in ['OPENVPN', 'WIREGUARD'] &&
+             data.carrier in ['ALL', 'MTN', 'Vodacom', 'Telkom', 'Cell C', 'Rain'] &&
+             data.description is string && data.description.size() >= 3 && data.description.size() <= 400 &&
+             data.configContent is string && data.configContent.size() >= 10 && data.configContent.size() <= 20000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.downloads is int && data.downloads >= 0 && data.downloads <= 10000000 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+             data.targetType in ['MESSAGE', 'USER', 'CONFIG', 'SITE'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             (!('targetPath' in data) || data.targetPath == null || (data.targetPath is string && data.targetPath.size() <= 300)) &&
+             data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500 &&
+             data.status in ['OPEN', 'REVIEWED', 'RESOLVED', 'DISMISSED'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSavedHost(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.host is string && data.host.size() >= 1 && data.host.size() <= 253 &&
+             (!('sni' in data) || data.sni == null || (data.sni is string && data.sni.size() <= 253)) &&
+             data.port is int && data.port >= 1 && data.port <= 65535 &&
+             data.connectionType is string && data.connectionType.size() >= 2 && data.connectionType.size() <= 20 &&
+             data.lastStatus is string && data.lastStatus.size() >= 2 && data.lastStatus.size() <= 24 &&
+             data.lastLatencyMs is int && data.lastLatencyMs >= 0 && data.lastLatencyMs <= 60000 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedUser(data) {
+      return data.blockedUserId is string && data.blockedUserId.size() >= 1 && data.blockedUserId.size() <= 128 &&
+             (!('blockedUsername' in data) || data.blockedUsername == null || (data.blockedUsername is string && data.blockedUsername.size() <= 40)) &&
+             data.createdAt is timestamp;
+    }
+
+    // --- ADMINS (server-seeded only; zero client writes) ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // --- USERS (public profiles, zero PII) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin() || existing().suspended == false);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.suspended == false);
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'USER' &&
+                       incoming().suspended == false &&
+                       incoming().reputation == 0 &&
+                       incoming().xp == 0 &&
+                       incoming().postsCount == 0 &&
+                       incoming().configsCount == 0 &&
+                       incoming().keys().hasAll(['userId', 'username', 'reputation', 'xp', 'postsCount', 'configsCount', 'role', 'suspended', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'photoUrl', 'bio', 'reputation', 'xp', 'badges', 'postsCount', 'configsCount', 'role', 'suspended', 'online', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isTimestampPast(incoming().updatedAt) && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'photoUrl', 'reputation', 'xp', 'badges', 'role', 'suspended', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().role == existing().role && incoming().suspended == existing().suspended &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'photoUrl', 'online', 'postsCount', 'configsCount', 'xp', 'updatedAt']) &&
+                          incoming().xp <= existing().xp + 25 &&
+                          incoming().postsCount <= existing().postsCount + 1 &&
+                          incoming().configsCount <= existing().configsCount + 1)
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // User-owned saved hosts
+      match /saved_hosts/{hostId} {
+        allow get: if isOwner(userId) && isValidId(hostId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(hostId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'host', 'port', 'connectionType', 'lastStatus', 'lastLatencyMs', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'host', 'sni', 'port', 'connectionType', 'lastStatus', 'lastLatencyMs', 'createdAt', 'updatedAt']) &&
+                         isTimestampPast(incoming().createdAt) &&
+                         isTimestampPast(incoming().updatedAt) &&
+                         isValidSavedHost(incoming());
+        allow update: if isOwner(userId) && isValidId(hostId) && isValidSavedHost(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isTimestampPast(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['host', 'sni', 'port', 'connectionType', 'lastStatus', 'lastLatencyMs', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(hostId);
+      }
+
+      // User-owned block list
+      match /blocked_users/{blockedUid} {
+        allow get: if isOwner(userId) && isValidId(blockedUid);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(blockedUid) &&
+                         incoming().blockedUserId == blockedUid &&
+                         incoming().keys().hasAll(['blockedUserId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['blockedUserId', 'blockedUsername', 'createdAt']) &&
+                         isTimestampPast(incoming().createdAt) &&
+                         isValidBlockedUser(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(blockedUid);
+      }
+    }
+
+    // --- COMMUNITY CHANNELS & LIVE CHAT ---
+    match /channels/{channelId}/messages/{messageId} {
+      allow get: if isSignedIn() && isValidChannel(channelId) && isValidId(messageId);
+      allow list: if isSignedIn() && isValidChannel(channelId) && resource.data.channelId == channelId;
+
+      allow create: if isSignedIn() && isValidChannel(channelId) && isValidId(messageId) &&
+                       isNotSuspended() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().removed == false &&
+                       incoming().keys().hasAll(['channelId', 'userId', 'username', 'text', 'removed', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['channelId', 'userId', 'username', 'photoUrl', 'text', 'replyToId', 'replyToUsername', 'replyToSnippet', 'configId', 'reactions', 'removed', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidChatMessage(incoming(), channelId);
+
+      allow update: if isSignedIn() && isValidChannel(channelId) && isValidId(messageId) &&
+                       isValidChatMessage(incoming(), channelId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().channelId == existing().channelId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isTimestampPast(incoming().updatedAt) && (
+                         isAdmin() ||
+                         (isOwner(existing().userId) && existing().removed == false &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'removed', 'updatedAt'])) ||
+                         (isNotSuspended() && existing().removed == false &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']))
+                       );
+
+      allow delete: if isValidChannel(channelId) && isValidId(messageId) && (isAdmin() || isOwner(existing().userId));
+    }
+
+    // --- ANNOUNCEMENTS ---
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn() && resource.data.severity in ['INFO', 'UPDATE', 'ALERT'];
+      allow create: if isAdmin() && isValidId(announcementId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['authorId', 'title', 'body', 'severity', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorId', 'title', 'body', 'severity', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidAnnouncement(incoming());
+      allow update: if isAdmin() && isValidId(announcementId) && isValidAnnouncement(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'severity', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // --- ZERO-RATED DIRECTORY ---
+    match /zero_rated_sites/{siteId} {
+      allow get: if isSignedIn() && isValidId(siteId) &&
+                    (existing().verificationStatus == 'VERIFIED' || existing().submittedBy == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.verificationStatus == 'VERIFIED' || resource.data.submittedBy == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(siteId) && isNotSuspended() &&
+                       incoming().submittedBy == request.auth.uid &&
+                       (incoming().verificationStatus == 'PENDING' || isAdmin()) &&
+                       incoming().keys().hasAll(['domain', 'name', 'carrier', 'category', 'verificationStatus', 'officialSource', 'submittedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['domain', 'name', 'carrier', 'category', 'verificationStatus', 'officialSource', 'lastVerifiedDate', 'submittedBy', 'notes', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidZeroRatedSite(incoming());
+
+      allow update: if isAdmin() && isValidId(siteId) && isValidZeroRatedSite(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().submittedBy == existing().submittedBy &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['domain', 'name', 'carrier', 'category', 'verificationStatus', 'officialSource', 'lastVerifiedDate', 'notes', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(siteId);
+    }
+
+    // --- SHARED VPN CONFIGS ---
+    match /shared_configs/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) &&
+                    (existing().status == 'APPROVED' || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'APPROVED' || resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(configId) && isNotSuspended() &&
+                       incoming().userId == request.auth.uid &&
+                       (incoming().status == 'PENDING' || isAdmin()) &&
+                       incoming().downloads == 0 &&
+                       incoming().keys().hasAll(['userId', 'username', 'title', 'protocol', 'carrier', 'description', 'configContent', 'status', 'downloads', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'title', 'protocol', 'carrier', 'description', 'configContent', 'status', 'downloads', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidSharedConfig(incoming());
+
+      allow update: if isSignedIn() && isValidId(configId) && isValidSharedConfig(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isTimestampPast(incoming().updatedAt) && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'carrier', 'description', 'status', 'updatedAt'])) ||
+                         (existing().status == 'APPROVED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['downloads', 'updatedAt']) &&
+                          incoming().downloads == existing().downloads + 1)
+                       );
+
+      allow delete: if isValidId(configId) && (isAdmin() || isOwner(existing().userId));
+    }
+
+    // --- REPORTS (write by signed-in users, read/manage by admins only) ---
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || isOwner(existing().reporterId));
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['reporterId', 'targetType', 'targetId', 'targetPath', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       isTimestampPast(incoming().createdAt) &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       isValidReport(incoming());
+
+      allow update: if isAdmin() && isValidId(reportId) && isValidReport(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isTimestampPast(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+  }
+}
