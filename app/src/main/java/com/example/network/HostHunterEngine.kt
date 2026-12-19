@@ -26,6 +26,7 @@ enum class HostTestStatus(val label: String) {
     DEAD("DEAD"),
     TIMEOUT("TIMEOUT"),
     DNS_ERROR("DNS ERROR"),
+    OUT_OF_SCOPE("OUT OF SCOPE"),
     TLS_ERROR("TLS ERROR")
 }
 
@@ -111,8 +112,22 @@ class HostHunterEngine {
             )
         }
 
-        val resolvedIps = resolvedAddresses.mapNotNull { it.hostAddress }.distinct()
-        val primaryIp = resolvedIps.firstOrNull() ?: host
+        val localSubnets = LocalNetworkScope.getLocalSubnets()
+        val localAddresses = resolvedAddresses.filter { LocalNetworkScope.isLocalAddress(it, localSubnets) }
+        val resolvedIps = localAddresses.mapNotNull { it.hostAddress }.distinct()
+        val primaryIp = resolvedIps.firstOrNull()
+        if (primaryIp == null) {
+            logLine(logs, "OUT OF SCOPE -> Only hosts in the device's private local IPv4 subnet can be tested.")
+            return@withContext HostTestResult(
+                host = host, sni = sni, port = safePort, connectionType = connectionType,
+                category = category, status = HostTestStatus.OUT_OF_SCOPE,
+                responseTimeMs = nanosToMs(System.nanoTime() - startTotal),
+                dnsLatencyMs = dnsLatencyMs, tcpLatencyMs = 0, tlsLatencyMs = 0,
+                resolvedIps = emptyList(), httpCode = null, serverHeader = null,
+                tlsProtocol = null, cipherSuite = null, certSubject = null,
+                certIssuer = null, certExpiry = null, certValidNow = null, logs = logs
+            )
+        }
 
         // 2. TCP Connectivity Test
         var tcpLatencyMs = 0L

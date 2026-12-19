@@ -80,7 +80,7 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
     var activeTool by remember { mutableIntStateOf(0) }
 
     // Shared / per-tool states
-    var targetHost by remember { mutableStateOf("1.1.1.1") }
+    var targetHost by remember { mutableStateOf("") }
     var customPorts by remember { mutableStateOf("22,53,80,443,1194,8080,8443,51820") }
     var portResults by remember { mutableStateOf<List<PortScanItem>>(emptyList()) }
     var lanResults by remember { mutableStateOf<List<LanHostItem>>(emptyList()) }
@@ -89,6 +89,7 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
     var pingSummary by remember { mutableStateOf<PingSummary?>(null) }
     var traceLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var isRunning by remember { mutableStateOf(false) }
+    var scopeError by remember { mutableStateOf<String?>(null) }
 
     // Password generator state
     var pwdLength by remember { mutableFloatStateOf(20f) }
@@ -118,7 +119,7 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text("CYBER TOOLS", style = MaterialTheme.typography.headlineLarge, color = NeonCyan)
-            Text("On-device native utilities • Zero external APIs", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("Network probes are limited to this device's private local subnet.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
 
         Row(
@@ -143,6 +144,12 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (scopeError != null) {
+                item {
+                    Text(scopeError.orEmpty(), color = StatusDead, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
             // Authorised-use banner for active scanners
             if (activeTool in listOf(0, 1, 5, 6)) {
                 item {
@@ -168,7 +175,7 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
                 0 -> {
                     item {
                         NeonCard {
-                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it }, label = { Text("Target Host / IP") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it; scopeError = null }, label = { Text("Local subnet host / IPv4") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(value = customPorts, onValueChange = { customPorts = it }, label = { Text("Ports (comma-separated)") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
                             Spacer(modifier = Modifier.height(10.dp))
@@ -179,14 +186,23 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
                                 testTag = "tool_port_scan_button",
                                 onClick = {
                                     val ports = customPorts.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..65535 }
-                                    if (targetHost.isBlank() || ports.isEmpty()) return@GlowingActionButton
+                                    if (targetHost.isBlank() || ports.isEmpty()) {
+                                        scopeError = "Enter a local subnet host and at least one valid port."
+                                        return@GlowingActionButton
+                                    }
                                     isRunning = true
+                                    scopeError = null
                                     scope.launch {
-                                        portResults = runCatching { engine.scanPorts(targetHost, ports) }.getOrDefault(emptyList())
-                                        isRunning = false
-                                        localDb.activityEventDao().insert(
-                                            ActivityEventEntity(type = "TOOL", title = "Port Scan: $targetHost", detail = "${portResults.count { it.isOpen }}/${portResults.size} open", status = "INFO", timestampEpochMs = System.currentTimeMillis())
-                                        )
+                                        try {
+                                            portResults = engine.scanPorts(targetHost, ports)
+                                            localDb.activityEventDao().insert(
+                                                ActivityEventEntity(type = "TOOL", title = "Port Scan: $targetHost", detail = "${portResults.count { it.isOpen }}/${portResults.size} open", status = "INFO", timestampEpochMs = System.currentTimeMillis())
+                                            )
+                                        } catch (e: IllegalArgumentException) {
+                                            scopeError = e.message
+                                        } finally {
+                                            isRunning = false
+                                        }
                                     }
                                 }
                             )
@@ -211,23 +227,29 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
                 // 1: Network / LAN Scanner
                 1 -> {
                     item {
-                        val prefix = remember { engine.getLocalSubnetPrefix() }
+                        val subnets = remember { engine.getLocalSubnets() }
                         NeonCard {
-                            Text("Active Subnet: ${prefix?.let { "$it.1–32" } ?: "Unavailable"}", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
+                            Text("Active Subnets: ${subnets.joinToString { it.cidr }.ifEmpty { "Unavailable" }}", style = MaterialTheme.typography.titleMedium, color = NeonCyan)
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text("Probes common service ports (22, 53, 80, 443, 8080) on your local subnet.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Probes common service ports on private IPv4 subnets from /24 through /30 attached to this device.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Spacer(modifier = Modifier.height(10.dp))
                             GlowingActionButton(
                                 text = if (isRunning) "Scanning LAN..." else "Scan Local Network",
                                 loading = isRunning,
-                                enabled = prefix != null,
+                                enabled = subnets.isNotEmpty(),
                                 testTag = "tool_lan_scan_button",
                                 onClick = {
-                                    if (prefix == null) return@GlowingActionButton
+                                    if (subnets.isEmpty()) return@GlowingActionButton
                                     isRunning = true
+                                    scopeError = null
                                     scope.launch {
-                                        lanResults = engine.scanLocalSubnet(prefix, 32)
-                                        isRunning = false
+                                        try {
+                                            lanResults = engine.scanLocalSubnet()
+                                        } catch (e: IllegalStateException) {
+                                            scopeError = e.message
+                                        } finally {
+                                            isRunning = false
+                                        }
                                     }
                                 }
                             )
@@ -350,17 +372,27 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
                 5 -> {
                     item {
                         NeonCard {
-                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it }, label = { Text("Host / IP to Ping") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it; scopeError = null }, label = { Text("Local subnet host / IPv4 to ping") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
                             Spacer(modifier = Modifier.height(10.dp))
                             GlowingActionButton(
                                 text = if (isRunning) "Pinging..." else "Run Ping (4 packets)",
                                 loading = isRunning,
                                 testTag = "tool_ping_button",
                                 onClick = {
+                                    if (targetHost.isBlank()) {
+                                        scopeError = "Enter a host in the device's local subnet."
+                                        return@GlowingActionButton
+                                    }
                                     isRunning = true
+                                    scopeError = null
                                     scope.launch {
-                                        pingSummary = engine.runPing(targetHost, 4)
-                                        isRunning = false
+                                        try {
+                                            pingSummary = engine.runPing(targetHost, 4)
+                                        } catch (e: IllegalArgumentException) {
+                                            scopeError = e.message
+                                        } finally {
+                                            isRunning = false
+                                        }
                                     }
                                 }
                             )
@@ -381,17 +413,27 @@ fun CyberToolsScreen(localDb: LocalDatabase) {
                 6 -> {
                     item {
                         NeonCard {
-                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it }, label = { Text("Destination Host / IP") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = targetHost, onValueChange = { targetHost = it; scopeError = null }, label = { Text("Local subnet destination IPv4") }, singleLine = true, colors = cyberTextFieldColors(), modifier = Modifier.fillMaxWidth())
                             Spacer(modifier = Modifier.height(10.dp))
                             GlowingActionButton(
                                 text = if (isRunning) "Tracing Route..." else "Run Traceroute",
                                 loading = isRunning,
                                 testTag = "tool_trace_button",
                                 onClick = {
+                                    if (targetHost.isBlank()) {
+                                        scopeError = "Enter a host in the device's local subnet."
+                                        return@GlowingActionButton
+                                    }
                                     isRunning = true
+                                    scopeError = null
                                     scope.launch {
-                                        traceLines = engine.runTraceroute(targetHost, 12)
-                                        isRunning = false
+                                        try {
+                                            traceLines = engine.runTraceroute(targetHost, 12)
+                                        } catch (e: IllegalArgumentException) {
+                                            scopeError = e.message
+                                        } finally {
+                                            isRunning = false
+                                        }
                                     }
                                 }
                             )

@@ -108,7 +108,7 @@ fun HostHunterScreen(
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text("HOST HUNTER", style = MaterialTheme.typography.headlineLarge, color = NeonCyan)
             Text(
-                "Real DNS, TCP, SNI/TLS & HTTP diagnostics",
+                "DNS, TCP, SNI/TLS & HTTP diagnostics for the device's private local subnet",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -135,8 +135,8 @@ fun HostHunterScreen(
                         OutlinedTextField(
                             value = hostInput,
                             onValueChange = { hostInput = it; inputError = null },
-                            label = { Text("Host / Domain") },
-                            placeholder = { Text("e.g. cloudflare.com") },
+                            label = { Text("Local subnet host / IPv4") },
+                            placeholder = { Text("e.g. 192.168.1.10") },
                             singleLine = true,
                             colors = cyberTextFieldColors(),
                             modifier = Modifier.fillMaxWidth().testTag("hunter_host_input")
@@ -205,7 +205,7 @@ fun HostHunterScreen(
                             testTag = "hunter_test_button",
                             onClick = {
                                 if (hostInput.isBlank()) {
-                                    inputError = "Enter a valid hostname or domain."
+                                    inputError = "Enter a hostname or IPv4 address in the device's local subnet."
                                     return@GlowingActionButton
                                 }
                                 val parsedPort = portInput.toIntOrNull() ?: 443
@@ -279,7 +279,7 @@ fun HostHunterScreen(
                     val statusColor = when (res.status) {
                         HostTestStatus.ALIVE -> StatusAlive
                         HostTestStatus.TIMEOUT -> StatusWarn
-                        HostTestStatus.DEAD, HostTestStatus.DNS_ERROR, HostTestStatus.TLS_ERROR -> StatusDead
+                        HostTestStatus.DEAD, HostTestStatus.DNS_ERROR, HostTestStatus.OUT_OF_SCOPE, HostTestStatus.TLS_ERROR -> StatusDead
                     }
                     val isFav = favourites.any { it.host.equals(res.host, true) && it.port == res.port }
 

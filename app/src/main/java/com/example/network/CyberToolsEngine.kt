@@ -9,10 +9,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.net.Inet4Address
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -47,8 +44,7 @@ class CyberToolsEngine {
 
     suspend fun scanPorts(host: String, ports: List<Int>, timeoutMs: Int = 900): List<PortScanItem> =
         withContext(Dispatchers.IO) {
-            val cleanHost = host.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
-            val resolvedIp = InetAddress.getByName(cleanHost).hostAddress ?: cleanHost
+            val resolvedIp = LocalNetworkScope.resolveLocalIpv4Address(host).hostAddress
             val semaphore = Semaphore(16)
             coroutineScope {
                 ports.distinct().sorted().map { port ->
@@ -69,35 +65,19 @@ class CyberToolsEngine {
             }
         }
 
-    fun getLocalSubnetPrefix(): String? {
-        return runCatching {
-            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            while (ifaces.hasMoreElements()) {
-                val iface = ifaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
-                val addrs = iface.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        val parts = ip.split(".")
-                        if (parts.size == 4) return "${parts[0]}.${parts[1]}.${parts[2]}"
-                    }
-                }
-            }
-            null
-        }.getOrNull()
-    }
+    fun getLocalSubnets(): List<LocalIpv4Subnet> = LocalNetworkScope.getLocalSubnets()
 
-    suspend fun scanLocalSubnet(prefix: String, rangeEnd: Int = 32): List<LanHostItem> =
+    suspend fun scanLocalSubnet(): List<LanHostItem> =
         withContext(Dispatchers.IO) {
+            val subnets = LocalNetworkScope.getLocalSubnets()
+            check(subnets.isNotEmpty()) { "No supported private local IPv4 subnet is available." }
             val semaphore = Semaphore(16)
             val probePorts = listOf(80, 443, 22, 53, 8080)
+            val targets = subnets.flatMap { it.hostAddresses().toList() }.distinct()
             coroutineScope {
-                (1..rangeEnd.coerceIn(1, 254)).map { lastOctet ->
+                targets.map { ip ->
                     async {
                         semaphore.withPermit {
-                            val ip = "$prefix.$lastOctet"
                             val start = System.nanoTime()
                             val open = mutableListOf<Int>()
                             for (p in probePorts) {
@@ -185,7 +165,7 @@ class CyberToolsEngine {
 
     suspend fun runPing(target: String, count: Int = 4, fallbackPort: Int = 443): PingSummary =
         withContext(Dispatchers.IO) {
-            val clean = target.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
+            val clean = LocalNetworkScope.resolveLocalIpv4Address(target).hostAddress
             val safeCount = count.coerceIn(1, 10)
             // First try real system ICMP ping
             val icmpLines = mutableListOf<String>()
@@ -254,11 +234,9 @@ class CyberToolsEngine {
 
     suspend fun runTraceroute(target: String, maxHops: Int = 12): List<String> =
         withContext(Dispatchers.IO) {
-            val clean = target.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
+            val clean = LocalNetworkScope.resolveLocalIpv4Address(target).hostAddress
             val output = mutableListOf<String>()
-            val resolvedIp = runCatching { InetAddress.getByName(clean).hostAddress ?: clean }.getOrElse {
-                return@withContext listOf("DNS ERROR: Cannot resolve '$clean'")
-            }
+            val resolvedIp = clean
             output.add("Traceroute to $clean ($resolvedIp), max $maxHops hops:")
             for (ttl in 1..maxHops.coerceIn(1, 20)) {
                 val line = runCatching {
