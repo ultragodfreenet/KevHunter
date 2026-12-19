@@ -56,11 +56,8 @@ fun attemptAutoSignIn(
         return
     }
     val activity = context.findActivity() ?: run { onUnauthenticated(); return }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onUnauthenticated(); return
-    }
+    val clientId = context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+        ?: run { onUnauthenticated(); return }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -97,12 +94,11 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
-        return
-    }
+    val clientId = context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+        ?: run {
+            onAuthError("Google Sign-In configuration missing: default_web_client_id is blank")
+            return
+        }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
     scope.launch {
