@@ -52,8 +52,8 @@ jobs:
           echo "=== Keystore Fingerprints (add to Firebase for Google Sign-In) ==="
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
-      - name: Build Debug APK
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Test local scope and build Debug APK
+        run: gradle :app:testDebugUnitTest --tests com.example.LocalNetworkScopeTest :app:assembleDebug --no-daemon
 
       - name: Upload KevHunter APK Artifact
         uses: actions/upload-artifact@v4

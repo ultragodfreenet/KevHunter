@@ -47,6 +47,7 @@ class CyberToolsEngine {
     suspend fun scanPorts(host: String, ports: List<Int>, timeoutMs: Int = 900): List<PortScanItem> =
         withContext(Dispatchers.IO) {
             val resolvedIp = LocalNetworkScope.resolveLocalIpv4Address(host).hostAddress
+                ?: throw IllegalStateException("Resolved local IPv4 address has no text representation.")
             val semaphore = Semaphore(16)
             coroutineScope {
                 ports.distinct().sorted().map { port ->
@@ -168,6 +169,7 @@ class CyberToolsEngine {
     suspend fun runPing(target: String, count: Int = 4, fallbackPort: Int = 443): PingSummary =
         withContext(Dispatchers.IO) {
             val clean = LocalNetworkScope.resolveLocalIpv4Address(target).hostAddress
+                ?: throw IllegalStateException("Resolved local IPv4 address has no text representation.")
             val safeCount = count.coerceIn(1, 10)
             // First try real system ICMP ping
             val icmpLines = mutableListOf<String>()
@@ -237,6 +239,7 @@ class CyberToolsEngine {
     suspend fun runTraceroute(target: String, maxHops: Int = 12): List<String> =
         withContext(Dispatchers.IO) {
             val clean = LocalNetworkScope.resolveLocalIpv4Address(target).hostAddress
+                ?: throw IllegalStateException("Resolved local IPv4 address has no text representation.")
             val output = mutableListOf<String>()
             val resolvedIp = clean
             output.add("Traceroute to $clean ($resolvedIp), max $maxHops hops:")
