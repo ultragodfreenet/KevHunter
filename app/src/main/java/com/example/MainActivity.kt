@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +45,7 @@ import com.example.data.local.AppSettings
 import com.example.data.remote.FirestoreRepository
 import com.example.network.LiveNetworkInfo
 import com.example.ui.components.CyberBackground
+import com.example.ui.navigation.BottomNavItem
 import com.example.ui.navigation.MainBottomNavItems
 import com.example.ui.navigation.Routes
 import com.example.ui.screens.AdminScreen
@@ -57,10 +62,12 @@ import com.example.ui.theme.CyberBorderSubtle
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.KevHunterTheme
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.StatusWarn
 import com.example.ui.theme.TextMuted
 import com.example.vpn.TaragonVpnService
-import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
@@ -71,9 +78,143 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         val app = application as KevHunterApp
+        val firebaseConfigured = FirebaseApp.initializeApp(this) != null
         setContent {
             KevHunterTheme {
-                KevHunterRoot(app = app)
+                if (firebaseConfigured) {
+                    KevHunterRoot(app = app)
+                } else {
+                    KevHunterOfflineRoot(app = app)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KevHunterOfflineRoot(app: KevHunterApp) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
+    val networkInfo by remember { app.networkInfoProvider.observe() }
+        .collectAsStateWithLifecycle(initialValue = LiveNetworkInfo())
+    val vpnStatus by TaragonVpnService.status.collectAsStateWithLifecycle()
+    val history by app.localDb.hostHistoryDao().observeHistory()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val favourites by app.localDb.favouriteHostDao().observeFavourites()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val configs by app.localDb.vpnConfigDao().observeConfigs()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val recentActivity by app.localDb.activityEventDao().observeRecent()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val settings by app.settingsStore.settings
+        .collectAsStateWithLifecycle(initialValue = AppSettings())
+
+    val localNavItems = MainBottomNavItems
+        .filter { it.route in setOf(Routes.HOME, Routes.HOST_HUNTER, Routes.VPN_LAB, Routes.TOOLS) } +
+        BottomNavItem(
+            route = Routes.SETTINGS,
+            label = "Settings",
+            selectedIcon = Icons.Filled.Settings,
+            unselectedIcon = Icons.Outlined.Settings,
+            testTag = "nav_settings"
+        )
+
+    fun navigateTop(route: String) {
+        if (route !in localNavItems.map { it.route } || route == currentRoute) return
+        navController.navigate(route) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    CyberBackground {
+        Scaffold(
+            containerColor = ComposeColor.Transparent,
+            topBar = {
+                Text(
+                    text = "Offline mode: cloud features need Firebase configuration.",
+                    color = StatusWarn,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ComposeColor(0xEE081022))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            },
+            bottomBar = {
+                Box(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.dp, CyberBorderSubtle, RoundedCornerShape(22.dp))
+                        .background(ComposeColor(0xEE081022))
+                ) {
+                    NavigationBar(containerColor = ComposeColor.Transparent, tonalElevation = 0.dp) {
+                        localNavItems.forEach { item ->
+                            val selected = currentRoute == item.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTop(item.route) },
+                                modifier = Modifier.testTag(item.testTag),
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NeonCyan,
+                                    selectedTextColor = NeonCyan,
+                                    indicatorColor = ElectricBlue.copy(alpha = 0.2f),
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { _ ->
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        networkInfo = networkInfo,
+                        vpnStatus = vpnStatus,
+                        recentActivity = recentActivity,
+                        onNavigate = { route -> navigateTop(route) }
+                    )
+                }
+                composable(Routes.HOST_HUNTER) {
+                    HostHunterScreen(app.localDb, history, favourites, settings.timeoutMs)
+                }
+                composable(Routes.VPN_LAB) {
+                    VpnLabScreen(app.localDb, app.secureConfigStore, configs, vpnStatus, networkInfo)
+                }
+                composable(Routes.TOOLS) {
+                    CyberToolsScreen(localDb = app.localDb)
+                }
+                composable(Routes.SETTINGS) {
+                    SettingsScreen(
+                        settingsStore = app.settingsStore,
+                        settings = settings,
+                        localDb = app.localDb,
+                        onBack = { navigateTop(Routes.HOME) }
+                    )
+                }
             }
         }
     }
